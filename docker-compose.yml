@@ -1,0 +1,55 @@
+services:
+  semcache:
+    build: .
+    image: semantic-caching:dev
+    environment:
+      SEMCACHE_OPENAI_API_KEY: ${SEMCACHE_OPENAI_API_KEY:?set in .env}
+      SEMCACHE_BACKEND: ${SEMCACHE_BACKEND:-redis}
+      SEMCACHE_REDIS_URL: redis://redis:6379/0
+      SEMCACHE_API_PORT: "8200"
+    ports:
+      - "8200:8200"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health').read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - semcache-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["observability"]
+    volumes:
+      - ./grafana/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on: [semcache]
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["observability"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - semcache-grafana:/var/lib/grafana
+    depends_on: [prometheus]
+
+volumes:
+  semcache-redis:
+  semcache-grafana:
